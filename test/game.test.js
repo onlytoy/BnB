@@ -8,6 +8,7 @@ import {
 import {
   buildMap, COLS, ROWS, EMPTY, WALL, SOFT, HOUSE, CRATE, SPAWNS, isSoft,
 } from '../server/map.js';
+import { BotBrain } from '../server/bot.js';
 import { CHARACTERS } from '../server/characters.js';
 
 const DEFS = [
@@ -574,4 +575,19 @@ test('地图初始摆放 6 只坐骑（180° 对称成对）', () => {
   assert.equal(mounts.filter((m) => m.kind === 'turtle').length, 2);
   assert.equal(mounts.filter((m) => m.kind === 'owl').length, 2);
   assert.equal(mounts.filter((m) => m.kind === 'pirateTurtle').length, 2);
+});
+
+test('小区 Bot 在转角等自己的水泡炸完，再走出安全格', () => {
+  const game = new Game(DEFS, { mapId: 'town', warmup: 0, random: () => 0.99 });
+  const brain = new BotBrain('b');
+  assert.ok(game.placeBomb('b')); // 右下角出生位 (14, 12)
+  setTilePos(game, 'b', 13, 11); // 唯一出口 (14, 11) 在爆炸范围内
+  while (game.bombs.size || game.explosions.length) {
+    const action = brain.decide(game);
+    assert.deepEqual(action.dirs, []);
+    assert.equal(action.place, false);
+    game.tick();
+  }
+  const next = brain.decide(game);
+  assert.ok(next.dirs.length > 0 || next.place);
 });

@@ -81,10 +81,9 @@ export class BotBrain {
     } else if (this.path.length === 0) {
       const placed = this.tryPlace(game, me, tx, ty, flame, boom);
       if (placed) return placed;
-      // 目标寻路失败时也随意挪一步，避免呆站
+      // 退到安全格后可以原地等爆炸结束；巡游也必须避开预计火焰。
       this.path = this.findObjective(game, me, tx, ty, union)
-        ?? this.randomStep(game, tx, ty, new Set())
-        ?? [];
+        ?? this.randomStep(game, tx, ty, union);
       this.escape = false;
     }
     return { dirs: this.followPath(me), place: false };
