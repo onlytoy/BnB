@@ -1,4 +1,4 @@
-// 角色设定：盛大泡泡堂原版角色（拥有 4 向行走序列帧的两名基本角色）
+// 角色设定：宝宝和小海盗有四向动作，其余可选角色使用现有立绘。
 // 客户端 client/characters.js 保存同一份数据的展示副本
 //
 // 官方口径存档（百度百科角色词条"初始值/上限值"体系；盛大官网只公布性格描述、无数值表）：
@@ -14,7 +14,7 @@
 //   后期宝宝极速快 1 级（10>9）、小海盗多 2 泡（8>6），威力同 7
 // 游戏内换算：速度 1 级 = 24 px/s（与鞋子 +24 一致）；威力=格数、水泡=个数
 
-export const CHARACTERS = [
+const baseCharacters = [
   {
     id: 'baobao', name: '宝宝', desc: '速度',
     speed: 144, range: 1, bombs: 1,
@@ -25,6 +25,16 @@ export const CHARACTERS = [
     speed: 120, range: 2, bombs: 1,
     caps: { speed: 216, range: 7, bombs: 8 },
   },
+];
+
+// 立绘角色沿用已有能力模板，保证选皮肤不会带来额外数值优势。
+const [speedType, blastType] = baseCharacters;
+export const CHARACTERS = [
+  ...baseCharacters,
+  { ...speedType, id: 'pidan', name: '皮蛋' },
+  { ...blastType, id: 'pangdun', name: '胖墩' },
+  { ...speedType, id: 'lanlan', name: '蓝蓝' },
+  { ...blastType, id: 'congtou', name: '葱头' },
 ];
 
 export const DEFAULT_CHAR = 'baobao';

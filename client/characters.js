@@ -1,7 +1,7 @@
 // 角色展示数据与精灵图绘制（与 server/characters.js 的属性保持一致）
-// 名册 2 人（均有原版 4 向行走帧）：宝宝 / 小海盗；每角色 6 套队伍配色精灵图
+// 宝宝、小海盗有分队色的四向动作，其余可选角色共用各自的单张立绘。
 
-export const CHARACTERS = [
+const baseCharacters = [
   {
     id: 'baobao', name: '宝宝', desc: '速度型',
     speed: 144, range: 1, bombs: 1,
@@ -10,6 +10,16 @@ export const CHARACTERS = [
     id: 'haidao', name: '小海盗', desc: '爆破型',
     speed: 120, range: 2, bombs: 1,
   },
+];
+
+// 立绘角色沿用已有能力模板，保证选皮肤不会带来额外数值优势。
+const [speedType, blastType] = baseCharacters;
+export const CHARACTERS = [
+  ...baseCharacters,
+  { ...speedType, id: 'pidan', name: '皮蛋' },
+  { ...blastType, id: 'pangdun', name: '胖墩' },
+  { ...speedType, id: 'lanlan', name: '蓝蓝' },
+  { ...blastType, id: 'congtou', name: '葱头' },
 ];
 
 // 6 套队伍配色（进入房间按 slot 顺序分配；同一角色也有不同颜色版本）
@@ -28,7 +38,8 @@ const sprites = new Map(); // "char_team" -> {img, loaded}
 const ASSET_V = '?v=sr4'; // 素材版本串（与 render.js 同步）：整批换图时 +1，绕缓存
 
 export function charSprite(charId, colorIndex) {
-  const key = `${getChar(charId).id}_${teamKey(colorIndex)}`;
+  const char = getChar(charId);
+  const key = baseCharacters.includes(char) ? `${char.id}_${teamKey(colorIndex)}` : char.id;
   let rec = sprites.get(key);
   if (!rec) {
     rec = { img: new Image(), loaded: false };
@@ -84,10 +95,10 @@ export function avatarCanvas(charId, size = 64, colorIndex = 0) {
   const key = `${getChar(charId).id}_${colorIndex}_${size}`;
   let base = AVATAR_CACHE.get(key);
   if (!base) {
-    base = { cv: document.createElement('canvas') };
+    base = { cv: document.createElement('canvas'), rec: charSprite(charId, colorIndex) };
     base.cv.width = base.cv.height = size;
     const bctx = base.cv.getContext('2d');
-    const rec = charSprite(charId, colorIndex);
+    const { rec } = base;
     const draw = () => {
       bctx.imageSmoothingQuality = 'high';
       const scale = size / (rec.img.height * 0.62); // 头部窗口高占全身 62%
@@ -101,7 +112,9 @@ export function avatarCanvas(charId, size = 64, colorIndex = 0) {
   }
   const cv = document.createElement('canvas'); // 返回 1:1 拷贝：同一头像可被多处同时挂载
   cv.width = cv.height = size;
-  cv.getContext('2d').drawImage(base.cv, 0, 0);
+  const copy = () => cv.getContext('2d').drawImage(base.cv, 0, 0);
+  if (base.rec.loaded) copy();
+  else base.rec.img.addEventListener('load', copy, { once: true });
   return cv;
 }
 

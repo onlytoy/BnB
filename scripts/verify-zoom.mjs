@@ -14,6 +14,7 @@ try {
   await page.locator('#name-input').fill('缩放检查');
   await page.locator('#btn-login').tap();
   await page.locator('#btn-create').tap();
+  await page.locator('#btn-confirm-create').tap();
   const inputFontSize = await page.locator('#chat-input').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   await page.locator('#btn-start').tap();
   await page.locator('#view-game').waitFor({ state: 'visible' });

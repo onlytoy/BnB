@@ -3,7 +3,7 @@
 
 import {
   TILE, COLS, ROWS, buildMap, gridToRows,
-  EMPTY, WALL, SOFT, HOUSE, CRATE, SPAWNS, MOUNT_SPOTS, isSoft,
+  EMPTY, WALL, SOFT, HOUSE, CRATE, SPAWNS, TOWN_SPAWNS, MOUNT_SPOTS, isSoft,
 } from './map.js';
 import { getChar } from './characters.js';
 import { MOUNTS } from './mounts.js';
@@ -55,13 +55,14 @@ export function computeFlameCells(grid, tx, ty, range) {
 export class Game {
   // playerDefs: [{id, name, isBot, char}]，最多 6 人
   // opts.warmup: 开局 321 冻结 tick（默认 WARMUP_TICKS；测试可传 0）
-  constructor(playerDefs, { random = Math.random, warmup = WARMUP_TICKS } = {}) {
+  constructor(playerDefs, { random = Math.random, warmup = WARMUP_TICKS, mapId } = {}) {
     this.random = random;
-    this.grid = buildMap();
+    this.grid = buildMap(mapId);
+    const spawns = mapId === 'town' ? TOWN_SPAWNS : SPAWNS;
     this.tickCount = 0;
     this.players = new Map();
     playerDefs.forEach((def, i) => {
-      const [sx, sy] = SPAWNS[i % SPAWNS.length];
+      const [sx, sy] = spawns[i % spawns.length];
       const ch = getChar(def.char);
       this.players.set(def.id, {
         id: def.id, name: def.name, isBot: !!def.isBot, colorIndex: i,
@@ -84,7 +85,7 @@ export class Game {
     this.bombsByPos = new Map(); // "x,y" -> bomb
     this.explosions = [];        // [{cells:[[x,y]...], ttl, ownerId}]
     this.crateSlides = [];       // 平滑推动中的 X 木箱 [{fx, fy, tx, ty, left, total}]
-    this.items = MOUNT_SPOTS.map(([x, y, kind]) => ({ x, y, kind })); // [{x, y, kind}]，初始含地图坐骑
+    this.items = mapId === 'town' ? [] : MOUNT_SPOTS.map(([x, y, kind]) => ({ x, y, kind })); // [{x, y, kind}]，初始含地图坐骑
     this.lootShots = [];       // 死亡抛射中的道具 [{kind, tx, ty, x0, y0, x1, y1, left, total}]
     this.warmup = warmup;        // 开局 321 倒计时：全员冻结， tickCount 不走表
     this.over = false;

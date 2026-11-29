@@ -1,11 +1,12 @@
 // 客户端主逻辑：连接、大厅/房间界面、角色选择、输入采集
 // 协议消息类型与 server/protocol.js 保持一致
 
-import { Renderer, drawItemIcon } from './render.js';
+import { Renderer, drawItemIcon } from './render.js?v=20261129-town';
 import { CHARACTERS, getChar, avatarCanvas, portraitCanvas, teamColor } from './characters.js';
-import { applyLobbyTextures, drawMapThumb } from './lobby-art.js';
+import { applyLobbyTextures, drawMapThumb } from './lobby-art.js?v=20261129-town';
+import { DEFAULT_MAP, MAP_NAMES } from './maps.js';
 import { audio } from './audio.js';
-import { createTouchControls } from './touch-controls.js?v=20261123-touch3';
+import { createTouchControls } from './touch-controls.js?v=20261129-hud';
 
 applyLobbyTextures(); // 木纹外框贴图（代码绘制）
 
@@ -14,7 +15,8 @@ const views = {
   login: $('view-login'), lobby: $('view-lobby'), room: $('view-room'), game: $('view-game'),
 };
 
-const MAX_SLOTS = 6;
+const DEFAULT_ROOM_SIZE = 6;
+const MIN_ROOM_SIZE = 2;
 const ASSET_V = '?v=sr4'; // 素材版本串（与 render.js 同步）：整批换图时 +1，绕缓存
 
 let currentView = 'login';
@@ -119,6 +121,10 @@ function entranceFxNode(id) {
 }
 
 function show(name) {
+  if (currentView === 'game' && name !== 'game') {
+    renderer?.stop();
+    renderer = null;
+  }
   currentView = name;
   sceneMusic(name);
   for (const [k, el] of Object.entries(views)) el.classList.toggle('hidden', k !== name);
@@ -184,7 +190,7 @@ function route(msg) {
       ensureBgm(); // 背景乐（若浏览器因自动播放策略拦截，下一次点击时补播）
       $('countdown').classList.remove('cd-pop', 'cd-go');
       $('countdown').classList.add('hidden');
-      buildLegend();
+      if (!document.documentElement.classList.contains('touch-device')) buildLegend();
       clearTimeout(resultsTimer); // 新局开始：取消结算画面的自动退出
       $('overlay').classList.add('hidden');
       renderer?.stop();
@@ -388,7 +394,7 @@ function renderRoomList(rooms) {
     cv.width = 240; // 内部按 2 倍精度绘制，CSS 缩到 108×94
     cv.height = 208;
     thumb.appendChild(cv);
-    drawMapThumb(cv);
+    drawMapThumb(cv, r.mapId);
 
     const info = document.createElement('div');
     info.className = 'ldb-room-info';
@@ -397,7 +403,7 @@ function renderRoomList(rooms) {
     name.textContent = r.name;
     const mapTag = document.createElement('div');
     mapTag.className = 'ldb-room-map';
-    mapTag.textContent = '地图：海盗14';
+    mapTag.textContent = `地图：${MAP_NAMES[r.mapId ?? DEFAULT_MAP]}`;
     const meta = document.createElement('div');
     meta.className = 'ldb-room-meta';
     const status = document.createElement('span');
@@ -440,11 +446,9 @@ function practice() {
 
 // ---- 房间页（仿盛大经典房间：左槽位+聊天，右角色/颜色/地图/开始按钮） ----
 
-// 盛大经典名册 8 名：仅 宝宝/小海盗 有原版立绘、开放可选，其余置灰锁定（灰剪影代码绘制）
-const CHAR_ROSTER = ['xiaoguai', 'baobao', 'pangniu', 'lanmei', 'pidan', 'yangcong', 'haidao', 'emo'];
-const ROSTER_NAMES = {
-  xiaoguai: '小乖', pangniu: '胖妞', lanmei: '蓝妹妹', pidan: '皮蛋', yangcong: '洋葱头', emo: '小恶魔',
-};
+// 名册顺序对应房间中的两行角色卡。
+const CHAR_ROSTER = ['xiaoguai', 'baobao', 'pangdun', 'lanlan', 'pidan', 'congtou', 'haidao', 'emo'];
+const ROSTER_NAMES = { xiaoguai: '小乖', emo: '小恶魔' };
 const isCharOpen = (id) => CHARACTERS.some((c) => c.id === id);
 const charDisplayName = (id) => CHARACTERS.find((c) => c.id === id)?.name ?? ROSTER_NAMES[id];
 
@@ -479,7 +483,14 @@ function renderRoom(room) {
     for (const p of room.players) if (!p.isBot) queueEntrance(p.id); // 进场动效：满房成员齐亮相
   }
   $('room-title').textContent = room.name;
-  $('room-count').textContent = `${room.players.length}/${MAX_SLOTS}`;
+  const capacity = room.max ?? DEFAULT_ROOM_SIZE;
+  $('room-count').textContent = `${room.players.length}/${capacity}`;
+  const isHost = room.hostId === myId;
+  $('room-size-setting').classList.toggle('hidden', !isHost);
+  const sizeSelect = $('room-size');
+  sizeSelect.value = String(capacity);
+  const minimum = Math.max(MIN_ROOM_SIZE, room.players.length);
+  for (const option of sizeSelect.options) option.disabled = Number(option.value) < minimum;
   // 真人进出房的系统提示（开局时补进的 Bot 刷掉，不提示）
   const humans = new Map(room.players.filter((p) => !p.isBot).map((p) => [p.id, p.name]));
   if (prevPlayers.size) {
@@ -492,25 +503,45 @@ function renderRoom(room) {
     for (const [id, name] of prevPlayers) if (!humans.has(id)) chatSys(`${name} 离开了房间`);
   }
   prevPlayers = humans;
-  renderSlots(room);
+  renderSlots(room, capacity);
   buildCharGrid(room);
   renderMyChar(room);
   renderColors(room);
-  drawMapThumb($('room-map-thumb'));
-  renderActions(room);
+  const mapId = room.mapId ?? DEFAULT_MAP;
+  $('room-map-select').value = mapId;
+  $('room-map-select').disabled = !isHost;
+  $('room-map-name').textContent = MAP_NAMES[mapId];
+  drawMapThumb($('room-map-thumb'), mapId);
+  drawMapThumb($('room-map-mini'), mapId);
+  renderActions(room, capacity);
 }
 
 // 玩家槽位 3×2：立绘头像 + 昵称条 + 状态条（房主/已准备/未准备/Bot）
-function renderSlots(room) {
+function renderSlots(room, capacity) {
   const grid = $('slots-grid');
+  const focusedSeat = grid.contains(document.activeElement) ? document.activeElement.dataset.seat : undefined;
+  const seats = room.seats ?? Array.from({ length: DEFAULT_ROOM_SIZE }, (_, i) => i < capacity);
+  const players = new Map(room.players.map((player, i) => [player.seat ?? i, player]));
   grid.innerHTML = '';
-  for (let i = 0; i < MAX_SLOTS; i++) {
-    const p = room.players[i];
-    const slot = document.createElement('div');
+  for (const [i, open] of seats.entries()) {
+    const p = players.get(i);
+    const canToggle = !p && room.hostId === myId && (!open || capacity > MIN_ROOM_SIZE);
+    const slot = document.createElement(canToggle ? 'button' : 'div');
+    slot.dataset.seat = String(i);
     if (!p) {
-      slot.className = 'slot empty';
-      slot.innerHTML = '<div class="slot-pad"><span class="slot-wait">虚位以待</span></div>'
-        + '<div class="slot-state">等待加入</div>';
+      slot.className = `slot empty${open ? '' : ' seat-closed'}`;
+      const title = document.createElement('span');
+      title.className = 'slot-pad slot-wait';
+      title.textContent = open ? '虚位以待' : '已关闭';
+      const status = document.createElement('span');
+      status.className = 'slot-state';
+      status.textContent = canToggle ? (open ? '点击关闭' : '点击开启') : (open ? '等待加入' : '禁止加入');
+      slot.append(title, status);
+      if (canToggle) {
+        slot.type = 'button';
+        slot.setAttribute('aria-label', `${open ? '关闭' : '开启'} ${i + 1} 号席位`);
+        slot.onclick = () => send({ t: 'setSeat', seat: i, open: !open });
+      }
     } else {
       const isHost = p.id === room.hostId;
       slot.className = `slot${p.id === myId ? ' me' : ''}`;
@@ -530,6 +561,7 @@ function renderSlots(room) {
       if (fx) slot.appendChild(fx);
     }
     grid.appendChild(slot);
+    if (canToggle && slot.dataset.seat === focusedSeat) slot.focus({ preventScroll: true });
   }
 }
 
@@ -538,6 +570,7 @@ function buildCharGrid(room) {
   const grid = $('char-grid');
   if (!charGridBuilt) {
     charGridBuilt = true;
+    $('char-count').textContent = `名册 ${CHAR_ROSTER.length} 名 · 当前开放 ${CHAR_ROSTER.filter(isCharOpen).length} 名`;
     CHAR_ROSTER.forEach((id) => {
       const open = isCharOpen(id);
       const card = document.createElement('div');
@@ -635,7 +668,7 @@ function sendChat() {
   input.focus();
 }
 
-function renderActions(room) {
+function renderActions(room, capacity) {
   const isHost = room.hostId === myId;
   $('btn-start').classList.toggle('hidden', !isHost);
   $('btn-ready').classList.toggle('hidden', isHost);
@@ -643,9 +676,10 @@ function renderActions(room) {
   if (isHost) {
     const others = room.players.filter((p) => !p.isBot && p.id !== myId);
     const allReady = others.every((p) => p.ready);
+    const botCount = capacity - room.players.length;
     $('btn-start').disabled = !allReady;
     hint.textContent = allReady
-      ? '点击开始 · 真人不足 6 人自动补 Bot'
+      ? (botCount > 0 ? `开局自动补 ${botCount} 个 Bot` : `${capacity} 人已满 · 可以开始`)
       : '等待所有玩家准备后开始';
   } else {
     const me = room.players.find((p) => p.id === myId);
@@ -685,7 +719,7 @@ function renderPlayerList(state) {
 }
 
 setInterval(() => {
-  if (gameRunning && lastState) renderPlayerList(lastState);
+  if (gameRunning && lastState && !document.documentElement.classList.contains('touch-device')) renderPlayerList(lastState);
 }, 500);
 
 // 道具图例：开局时构建一次（图标与地图上的绘制同款）
@@ -713,16 +747,22 @@ function buildLegend() {
 }
 
 function updateHud(msg) {
-  touchControls.update(msg, myId);
+  const mobile = document.documentElement.classList.contains('touch-device');
+  if (mobile) touchControls.update(msg, myId);
+  const hud = $(mobile ? 'mobile-hud' : 'hud');
   const me = msg.players.find((p) => p.id === myId);
   const alive = msg.players.filter((p) => p.alive).length;
   if (!me) {
-    $('hud').textContent = '';
+    if (hud.textContent) hud.textContent = '';
     return;
   }
   const tl = msg.timeLeft ?? 0;
   const clock = `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`;
-  $('mobile-hud').textContent = `${clock}\n存活 ${alive}/${msg.players.length}\n泡 ${me.maxBombs} · 威力 ${me.range}`;
+  if (mobile) {
+    const text = `${clock}\n存活 ${alive}/${msg.players.length}\n泡 ${me.maxBombs} · 威力 ${me.range}`;
+    if (hud.textContent !== text) hud.textContent = text;
+    return;
+  }
   const inv = ` · 针×${me.inv.needle} 遥控×${me.inv.remote}`
     + (me.mount ? ` · 坐骑${MOUNT_NAMES[me.mount] ?? me.mount}` : '')
     + (me.kick ? ' · 踢' : '');
@@ -731,9 +771,10 @@ function updateHud(msg) {
   if (msg.bombs.some((b) => b.remote && b.owner === myId)) tips.push('空格引爆');
   else if (me.inv.remote > 0) tips.push('Ctrl 放遥控泡');
   if (me.inv.needle > 0) tips.push('被困按 Ctrl 自救');
-  $('hud').textContent = `⏱ ${clock} · ${getChar(me.char).name} · 存活 ${alive}/${msg.players.length}`
+  const text = `⏱ ${clock} · ${getChar(me.char).name} · 存活 ${alive}/${msg.players.length}`
     + ` · 水泡 ${me.maxBombs} · 威力 ${me.range} · 速度 ${me.speed}${inv}`
     + (tips.length ? ` · ${tips.join(' · ')}` : '');
+  if (hud.textContent !== text) hud.textContent = text;
 }
 
 // ---- 按钮事件 ----
@@ -746,7 +787,22 @@ $('btn-login').onclick = doLogin;
 $('name-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') doLogin();
 });
-$('btn-create').onclick = () => send({ t: 'createRoom' });
+const createRoomDialog = $('create-room-dialog');
+$('btn-create').onclick = () => createRoomDialog.showModal();
+$('btn-cancel-create').onclick = () => createRoomDialog.close();
+$('create-room-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const maxPlayers = Number(new FormData(event.currentTarget).get('maxPlayers'));
+  createRoomDialog.close();
+  send({ t: 'createRoom', maxPlayers });
+});
+$('room-map-select').onchange = (event) => send({ t: 'setMap', mapId: event.target.value });
+$('room-size').onchange = (event) => {
+  const select = event.currentTarget;
+  const maxPlayers = Number(select.value);
+  select.value = String(myRoom?.max ?? DEFAULT_ROOM_SIZE);
+  send({ t: 'setRoomSize', maxPlayers });
+};
 $('btn-quick').onclick = quickJoin;
 $('btn-practice').onclick = practice;
 $('btn-help').onclick = () => $('lobby-help').classList.toggle('hidden');

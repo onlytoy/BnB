@@ -4,9 +4,14 @@ import { Game, TICK_RATE, TILE } from './game.js';
 import { BotBrain } from './bot.js';
 import { C, S } from './protocol.js';
 import { CHARACTERS, DEFAULT_CHAR, isValidChar } from './characters.js';
+import { SPAWNS } from './map.js';
 
-const MAX_PLAYERS = 6;
-const MIN_PLAYERS = 6; // 开局人数不足时用 Bot 补到这个数
+import { DEFAULT_MAP, MAP_NAMES } from '../client/maps.js';
+
+const MAX_PLAYERS = SPAWNS.length;
+const MIN_PLAYERS = 2;
+const isRoomSize = (size) => Number.isInteger(size) && size >= MIN_PLAYERS && size <= MAX_PLAYERS;
+const roomCapacity = (room) => room.seats.filter(Boolean).length;
 
 export class Lobby {
   constructor({ random = Math.random } = {}) {
@@ -27,7 +32,10 @@ export class Lobby {
     const client = this.clients.get(ws);
     switch (msg.t) {
       case C.HELLO: return this.onHello(ws, msg);
-      case C.CREATE_ROOM: return client && this.onCreateRoom(client);
+      case C.CREATE_ROOM: return client && this.onCreateRoom(client, msg);
+      case C.SET_ROOM_SIZE: return client && this.onSetRoomSize(client, msg);
+      case C.SET_MAP: return client && this.onSetMap(client, msg);
+      case C.SET_SEAT: return client && this.onSetSeat(client, msg);
       case C.JOIN_ROOM: return client && this.onJoinRoom(client, msg);
       case C.LEAVE_ROOM: return client && this.onLeaveRoom(client);
       case C.READY: return client && this.onReady(client, msg);
@@ -77,16 +85,17 @@ export class Lobby {
 
   roomList() {
     return [...this.rooms.values()].map((r) => ({
-      id: r.id, name: r.name, players: r.players.length, max: MAX_PLAYERS, inGame: r.inGame,
+      id: r.id, name: r.name, mapId: r.mapId, players: r.players.length, max: roomCapacity(r), inGame: r.inGame,
     }));
   }
 
   publicRoom(room) {
     return {
-      id: room.id, name: room.name, hostId: room.hostId, inGame: room.inGame,
+      id: room.id, name: room.name, mapId: room.mapId, hostId: room.hostId, inGame: room.inGame,
+      max: roomCapacity(room), seats: room.seats,
       // colorIndex 按 slot 顺序分配：进入房间时每个玩家一个颜色（同款角色也有不同颜色版本）
       players: room.players.map((p, i) => ({
-        id: p.id, name: p.name, ready: p.ready, isBot: !!p.isBot, char: p.char, colorIndex: i,
+        id: p.id, name: p.name, ready: p.ready, isBot: !!p.isBot, char: p.char, colorIndex: i, seat: p.seat,
       })),
     };
   }
@@ -109,12 +118,17 @@ export class Lobby {
     this.broadcastRoom(room, { t: S.ROOM, room: this.publicRoom(room) });
   }
 
-  onCreateRoom(client) {
+  onCreateRoom(client, { maxPlayers = MAX_PLAYERS }) {
+    if (!isRoomSize(maxPlayers)) {
+      return this.error(client, `请选择 ${MIN_PLAYERS}–${MAX_PLAYERS} 人的对局`);
+    }
     if (client.roomId) this.onLeaveRoom(client);
     const room = {
       id: `r${this.seq++}`, name: `${client.name} 的房间`, hostId: client.id,
+      mapId: DEFAULT_MAP,
+      seats: Array.from({ length: MAX_PLAYERS }, (_, index) => index < maxPlayers),
       players: [{
-        id: client.id, name: client.name, ready: false, isBot: false, char: DEFAULT_CHAR,
+        id: client.id, name: client.name, ready: false, isBot: false, char: DEFAULT_CHAR, seat: 0,
       }],
       inGame: false, game: null, brains: null, interval: null,
     };
@@ -124,16 +138,58 @@ export class Lobby {
     this.broadcastLobby();
   }
 
+  onSetRoomSize(client, { maxPlayers }) {
+    const room = this.rooms.get(client.roomId);
+    if (!room || room.inGame) return;
+    if (room.hostId !== client.id) return this.error(client, '只有房主可以调整对局人数');
+    if (!isRoomSize(maxPlayers)) return this.error(client, `请选择 ${MIN_PLAYERS}–${MAX_PLAYERS} 人的对局`);
+    if (maxPlayers < room.players.length) return this.error(client, '人数不能少于已在房间的玩家数');
+    const occupied = new Set(room.players.map((p) => p.seat));
+    let remaining = maxPlayers - occupied.size;
+    // 保留已入座玩家，优先保留原本开放的空席。
+    const empty = room.seats.map((open, seat) => ({ open, seat }))
+      .filter(({ seat }) => !occupied.has(seat))
+      .sort((a, b) => Number(b.open) - Number(a.open));
+    for (const { seat } of empty) room.seats[seat] = remaining-- > 0;
+    this.broadcastRoomState(room);
+    this.broadcastLobby();
+  }
+
+  onSetMap(client, { mapId }) {
+    const room = this.rooms.get(client.roomId);
+    if (!room || room.inGame) return;
+    if (room.hostId !== client.id) return this.error(client, '只有房主可以切换地图');
+    if (typeof mapId !== 'string' || !Object.hasOwn(MAP_NAMES, mapId)) return this.error(client, '地图不存在');
+    if (room.mapId === mapId) return;
+    room.mapId = mapId;
+    this.broadcastRoomState(room);
+    this.broadcastLobby();
+  }
+
+  onSetSeat(client, { seat, open }) {
+    const room = this.rooms.get(client.roomId);
+    if (!room || room.inGame) return;
+    if (room.hostId !== client.id) return this.error(client, '只有房主可以调整席位');
+    if (!Number.isInteger(seat) || seat < 0 || seat >= MAX_PLAYERS || typeof open !== 'boolean') return;
+    if (room.seats[seat] === open) return;
+    if (!open && room.players.some((p) => p.seat === seat)) return this.error(client, '不能关闭有玩家的席位');
+    if (!open && roomCapacity(room) <= MIN_PLAYERS) return this.error(client, '至少需要保留 2 个席位');
+    room.seats[seat] = open;
+    this.broadcastRoomState(room);
+    this.broadcastLobby();
+  }
+
   onJoinRoom(client, msg) {
     const room = this.rooms.get(msg.roomId);
     if (!room) return this.error(client, '房间不存在');
     if (client.roomId === room.id) return undefined;
     if (room.inGame) return this.error(client, '该房间正在对战中');
-    if (room.players.length >= MAX_PLAYERS) return this.error(client, '房间已满');
+    const seat = room.seats.findIndex((open, index) => open && !room.players.some((p) => p.seat === index));
+    if (seat === -1) return this.error(client, '房间已满');
     if (client.roomId) this.onLeaveRoom(client);
     // 加入房间默认就是准备状态，可在房间内取消
     room.players.push({
-      id: client.id, name: client.name, ready: true, isBot: false, char: DEFAULT_CHAR,
+      id: client.id, name: client.name, ready: true, isBot: false, char: DEFAULT_CHAR, seat,
     });
     client.roomId = room.id;
     this.broadcastRoomState(room);
@@ -222,11 +278,12 @@ export class Lobby {
   }
 
   startGame(room) {
-    // Bot 补位到最少 6 人；Bot 随机角色，以角色名命名
-    while (room.players.length < MIN_PLAYERS) {
+    // 开局才将空位补成 Bot，等候时留给真人加入。
+    for (const [seat, open] of room.seats.entries()) {
+      if (!open || room.players.some((p) => p.seat === seat)) continue;
       const ch = CHARACTERS[Math.floor(this.random() * CHARACTERS.length)];
       room.players.push({
-        id: `b${this.seq++}`, name: `${ch.name}(Bot)`, ready: true, isBot: true, char: ch.id,
+        id: `b${this.seq++}`, name: `${ch.name}(Bot)`, ready: true, isBot: true, char: ch.id, seat,
       });
     }
     room.inGame = true;
@@ -234,7 +291,7 @@ export class Lobby {
       room.players.map((p) => ({
         id: p.id, name: p.name, isBot: p.isBot, char: p.char,
       })),
-      { random: this.random },
+      { random: this.random, mapId: room.mapId },
     );
     room.brains = new Map();
     for (const p of room.players) if (p.isBot) room.brains.set(p.id, new BotBrain(p.id));
@@ -244,7 +301,7 @@ export class Lobby {
     for (const p of room.players) {
       if (p.isBot) continue;
       this.sendTo(p.id, {
-        t: S.GAME_START, map: room.game.gridRows(), players: desc, yourId: p.id, tileSize: TILE,
+        t: S.GAME_START, mapId: room.mapId, map: room.game.gridRows(), players: desc, yourId: p.id, tileSize: TILE,
       });
     }
     room.interval = setInterval(() => this.tickRoom(room), 1000 / TICK_RATE);

@@ -35,14 +35,13 @@ export function createTouchControls({ onDirection, onBomb, onItem }) {
   }
 
   function move(event) {
-    const rect = stick.getBoundingClientRect();
     const dx = event.clientX - origin.x;
     const dy = event.clientY - origin.y;
     const distance = Math.hypot(dx, dy);
-    const radius = rect.width * 0.28;
+    const radius = origin.width * 0.28;
     const scale = distance > radius ? radius / distance : 1;
     knob.style.transform = `translate(${dx * scale}px, ${dy * scale}px)`;
-    setDirection(distance < rect.width * 0.12 ? null
+    setDirection(distance < origin.width * 0.12 ? null
       : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left')
         : (dy > 0 ? 'down' : 'up'));
   }
@@ -52,9 +51,9 @@ export function createTouchControls({ onDirection, onBomb, onItem }) {
       || document.documentElement.classList.contains('page-zoomed')) return;
     event.preventDefault();
     pointer = event.pointerId;
-    origin = { x: event.clientX, y: event.clientY };
+    origin = { x: event.clientX, y: event.clientY, width: stick.getBoundingClientRect().width };
     const bounds = zone.getBoundingClientRect();
-    const margin = stick.getBoundingClientRect().width / 2 + 6;
+    const margin = origin.width / 2 + 6;
     const x = Math.max(margin, Math.min(event.clientX - bounds.left, bounds.width - margin));
     const y = Math.max(margin, Math.min(event.clientY - bounds.top, bounds.height - margin));
     stick.style.setProperty('--stick-x', `${x}px`);
@@ -128,15 +127,21 @@ export function createTouchControls({ onDirection, onBomb, onItem }) {
       const me = state.players.find((p) => p.id === myId);
       const ready = active && !state.warmup && me?.alive;
       const remote = state.bombs.some((b) => b.remote && b.owner === myId);
-      bomb.textContent = remote ? '引爆' : '放泡';
-      bomb.setAttribute('aria-label', remote ? '引爆遥控水泡' : '放水泡');
-      bomb.disabled = !ready || !!me?.trapped;
+      const bombText = remote ? '引爆' : '放泡';
+      const bombLabel = remote ? '引爆遥控水泡' : '放水泡';
+      if (bomb.textContent !== bombText) bomb.textContent = bombText;
+      if (bomb.getAttribute('aria-label') !== bombLabel) bomb.setAttribute('aria-label', bombLabel);
+      const bombDisabled = !ready || !!me?.trapped;
+      if (bomb.disabled !== bombDisabled) bomb.disabled = bombDisabled;
       const count = me?.trapped ? me.inv.needle : me?.inv.remote;
-      item.textContent = `${me?.trapped ? '自救' : '道具'} ×${count ?? 0}`;
-      item.disabled = !ready || !count;
-      status.textContent = document.documentElement.classList.contains('page-zoomed') ? '双指收拢恢复视图'
+      const itemText = `${me?.trapped ? '自救' : '道具'} ×${count ?? 0}`;
+      if (item.textContent !== itemText) item.textContent = itemText;
+      const itemDisabled = !ready || !count;
+      if (item.disabled !== itemDisabled) item.disabled = itemDisabled;
+      const statusText = document.documentElement.classList.contains('page-zoomed') ? '双指收拢恢复视图'
         : state.warmup ? '准备开战…' : !me?.alive ? '已阵亡 · 观战中'
         : me.trapped ? '被困！有针可点自救' : '左半屏拖动 · 右手放泡';
+      if (status.textContent !== statusText) status.textContent = statusText;
     },
   };
 }

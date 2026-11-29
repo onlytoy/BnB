@@ -414,11 +414,17 @@ test('火焰会烧毁地面上的道具', () => {
   assert.deepEqual(game.items, [{ x: 6, y: 6, kind: 'shoe' }]);
 });
 
-test('共 2 个角色且成长上限互不相同', () => {
-  assert.equal(CHARACTERS.length, 2);
-  const ids = new Set(CHARACTERS.map((c) => c.id));
-  assert.deepEqual([...ids].sort(), ['baobao', 'haidao']);
-  assert.notDeepEqual(CHARACTERS[0].caps, CHARACTERS[1].caps, '成长上限应互不相同');
+test('六个角色可进入对局，立绘角色沿用对应职业能力', () => {
+  const ids = ['baobao', 'haidao', 'pidan', 'pangdun', 'lanlan', 'congtou'];
+  assert.deepEqual(CHARACTERS.map((c) => c.id).sort(), [...ids].sort());
+  const game = new Game(ids.map((id) => ({ id, name: id, char: id })));
+  for (const [id, type] of [['pidan', 'baobao'], ['pangdun', 'haidao'], ['lanlan', 'baobao'], ['congtou', 'haidao']]) {
+    const player = game.players.get(id);
+    const base = game.players.get(type);
+    assert.equal(player.char, id);
+    assert.deepEqual([player.speed, player.range, player.maxBombs, player.caps],
+      [base.speed, base.range, base.maxBombs, base.caps]);
+  }
 });
 
 test('针：被困时使用可自救', () => {

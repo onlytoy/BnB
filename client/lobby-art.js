@@ -1,3 +1,6 @@
+import { DEFAULT_MAP, PIRATE_LAYOUT as LAYOUT, TOWN_LAYOUT } from './maps.js';
+import { drawTownFloor, drawTownObstacle, townReady, townLoaded } from './town-art.js';
+
 // 大厅界面美术：木纹边框、地图缩略图等全部用代码绘制（不用抠图）
 // - applyLobbyTextures(): 生成无缝木纹贴图并以 CSS 变量 --ldb-wood 挂到 :root
 // - drawMapThumb(canvas): 用对局同款贴图（floor/box/crate/cannon/mast.png）
@@ -87,22 +90,6 @@ export function applyLobbyTextures() {
 // ---- 「海盗14」地图缩略图 ----
 // 布局与 server/map.js 保持一致（逐格转录的正版截图布局）
 
-const LAYOUT = [
-  'oooo...o...oooo',
-  'o#o..xx.xx..o#o',
-  'oo.x.o.x.o.x.oo',
-  'o.x.oooHooo.x.o',
-  'o.xooooHoooox.o',
-  'o.x.ooHHHoo.x.o',
-  'o.xoooHHHooox.o',
-  'oo.x.ooooo.x.oo',
-  'ooo.xooooox.ooo',
-  'oooo.x.o.x.oooo',
-  'oo.oo.xxx.oo.oo',
-  'o#.ooo...ooo.#o',
-  'o..ooooooooo..o',
-];
-
 const TILE_NAMES = ['floor', 'box', 'crate', 'cannon', 'mast'];
 const ASSET_V = '?v=sr4'; // 素材版本串（与 render.js 同步）
 const tiles = {};
@@ -117,7 +104,7 @@ const pendingThumbs = new Set(); // 贴图未就绪时登记，加载完成后�
       left -= 1;
       if (left === 0) {
         tilesReady = true;
-        for (const cv of pendingThumbs) if (cv.isConnected) renderThumb(cv);
+        for (const cv of pendingThumbs) if (cv.isConnected && cv.dataset.mapId === DEFAULT_MAP) renderThumb(cv);
         pendingThumbs.clear();
       }
     };
@@ -165,7 +152,20 @@ function renderThumb(cv) {
 }
 
 // 把地图缩略图绘进给定 canvas；贴图未加载完时先画兜底色、加载完自动重绘
-export function drawMapThumb(cv) {
+export function drawMapThumb(cv, mapId = DEFAULT_MAP) {
+  cv.dataset.mapId = mapId;
+  if (mapId === 'town') {
+    const g = cv.getContext('2d');
+    const size = cv.width / TOWN_LAYOUT[0].length;
+    for (let y = 0; y < TOWN_LAYOUT.length; y++) {
+      for (let x = 0; x < TOWN_LAYOUT[y].length; x++) drawTownFloor(g, x, y, size);
+    }
+    TOWN_LAYOUT.forEach((row, y) => [...row].forEach((ch, x) => drawTownObstacle(g, ch, x, y, size)));
+    if (!townReady) townLoaded.then(() => {
+      if (cv.isConnected && cv.dataset.mapId === mapId) drawMapThumb(cv, mapId);
+    });
+    return;
+  }
   renderThumb(cv);
   if (!tilesReady) pendingThumbs.add(cv);
 }

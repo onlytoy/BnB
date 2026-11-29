@@ -1,6 +1,8 @@
 // Canvas 渲染：正版素材贴图地图、水泡、火焰、道具、角色精灵；快照间线性插值让移动平滑
 
-import { drawCharacter, charSprite, teamColor } from './characters.js';
+import { drawCharacter, charSprite, teamColor, teamKey } from './characters.js';
+
+import { drawTownFloor, drawTownObstacle, townReady } from './town-art.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const RENDER_SCALE = 2; // 画布放大倍率（逻辑坐标不变，高倍率保证全屏清晰）
@@ -79,27 +81,28 @@ const MOUNT_SPRITES = {};
 const DIR_ROW = { '0,-1': 0, '0,1': 1, '-1,0': 2, '1,0': 3 };
 const EMPTY_SET = new Set(); // 行缓存绘制用（无滑动箱需跳过）
 
-// 原版行走帧图集（6 列×4 行；行=方向，60ms 级联帧）：宝宝 / 小海盗
+// 每行对应一个朝向。原版六帧按队伍换色，新绘图集由同角色共用。
+const FOUR_BEAT_WALK = [0, 1, 0, 2]; // 双脚经过身体下方，再迈另一只脚
+const ORIGINAL_WALK = [0, 1, 2, 3, 4, 5];
 const ANIM_SPRITES = {};
-{
-  const defs = {
-    baobao: [48, 64],
-    haidao: [56, 67],
-  };
-  for (const [cid, [fw, fh]] of Object.entries(defs)) {
-    ANIM_SPRITES[cid] = { fw, fh, sheets: new Map() };
-  }
+for (const [id, fw, fh] of [['baobao', 48, 64], ['haidao', 56, 67]]) {
+  ANIM_SPRITES[id] = { fw, fh, walk: ORIGINAL_WALK, teamColors: true, sheets: new Map() };
 }
+for (const id of ['pidan', 'pangdun', 'lanlan', 'congtou']) {
+  ANIM_SPRITES[id] = { fw: 32, fh: 32, walk: FOUR_BEAT_WALK, teamColors: false, sheets: new Map() };
+}
+
 function animSheet(cid, colorIndex) {
   const rec = ANIM_SPRITES[cid];
   if (!rec) return null;
-  let img = rec.sheets.get(colorIndex);
+  const variant = rec.teamColors ? teamKey(colorIndex) : 'walk';
+  let img = rec.sheets.get(variant);
   if (!img) {
     img = new Image();
-    img.src = `/assets/anim/${cid}_${['red', 'blue', 'green', 'yellow', 'purple', 'orange'][Math.abs(colorIndex ?? 0) % 6]}.png${ASSET_V}`;
-    rec.sheets.set(colorIndex, img);
+    img.src = `/assets/anim/${cid}_${variant}.png${ASSET_V}`;
+    rec.sheets.set(variant, img);
   }
-  return img.complete && img.naturalWidth ? { img, ...rec } : null;
+  return { img, variant, ...rec };
 }
 
 // 爆炸水花帧（560×200：14 列×5 行 40×40；行 0上/1下/2左/3右 端点臂，行 4 中心）
@@ -390,6 +393,8 @@ export class Renderer {
   }
 
   init(msg) {
+    this.town = msg.mapId === 'town';
+    this._tilesApplied = false;
     this.tile = msg.tileSize;
     this.grid = msg.map; // 初始地图（首个快照到来前渲染用）
     this.yourId = msg.yourId;
@@ -405,9 +410,7 @@ export class Renderer {
     warmImg(DIE_SPRITES.haidao.img);
     for (const sp of Object.values(MOUNT_SPRITES)) warmImg(sp.img);
     for (const p of msg.players ?? []) {
-      animSheet(p.char, p.colorIndex); // 触发本局角色图集加载（缺席时创建）
-      const rec = ANIM_SPRITES[p.char];
-      if (rec) warmImg(rec.sheets.get(p.colorIndex));
+      warmImg(animSheet(p.char, p.colorIndex)?.img);
     }
   }
 
@@ -476,7 +479,9 @@ export class Renderer {
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         // 甲板拼花：横竖两种木板纹理按 (x+y) 棋盘交错
-        if (tilesReady) {
+        if (this.town) {
+          drawTownFloor(g, x, y, T);
+        } else if (tilesReady) {
           g.drawImage((x + y) % 2 === 0 ? tileImgs.floor : tileImgs.floorH, x * T, y * T, T, T);
         } else {
           g.fillStyle = '#b98d35'; // 贴图未加载：木地板兜底色
@@ -509,6 +514,10 @@ export class Renderer {
     const { tile: T } = this;
     for (let x = 0; x < grid[y].length; x++) {
       const ch = grid[y][x];
+      if (this.town) {
+        if (!slidingFrom.has(`${x},${y}`)) drawTownObstacle(g, ch, x, y, T);
+        continue;
+      }
       // 箱子贴图 40×48（原版 2.5D 构图）：顶边在格顶下 5px，底部双层阴影溢出格底 13px；
       // 逐行绘制时下一行箱子盖住上一行溢出的阴影，形成堆叠感
       if (ch === 'o' && tilesReady) g.drawImage(tileImgs.box, x * T, y * T + T / 8, T, T * 1.2);
@@ -588,7 +597,7 @@ export class Renderer {
     const { ctx, tile: T } = this;
     const grid = this.grid;
     if (!grid) return;
-    if (tilesReady && !this._tilesApplied) { // 贴图加载完成：重建静态缓存（此前画的是兜底色）
+    if ((this.town ? townReady : tilesReady) && !this._tilesApplied) { // 贴图加载完成：重建静态缓存（此前画的是兜底色）
       this._tilesApplied = true;
       this._floorCache = null;
       this._rowCache = [];
@@ -631,20 +640,21 @@ export class Renderer {
         const rc = this._rowCache[y];
         ctx.drawImage(rc, 0, y * T - T, grid[0].length * T, rc.height / RENDER_SCALE);
       }
-      if (tilesReady && y === 7) {
+      if (!this.town && tilesReady && y === 7) {
         // 中央桅杆（海盗旗）：锚定在基座所在行之后，前排行/角色可遮住其底座
         ctx.drawImage(tileImgs.mast, 5 * T, 2 * T, T * 5, T * 6);
       }
       if (this.curr) {
         for (const it of this.curr.items) if (it.y === y) this.drawItem(it, now);
         for (const b of this.curr.bombs) if (b.y === y) this.drawBomb(b, now);
-        if (tilesReady) {
+        if (this.town || tilesReady) {
           for (const s of slides) {
             const prog = 1 - s.left / s.total;
             const lerpY = s.fy + (s.ty - s.fy) * prog;
             if (Math.floor(lerpY) === y) {
-              ctx.drawImage(tileImgs.crate,
-                (s.fx + (s.tx - s.fx) * prog) * T, lerpY * T + T / 8, T, T * 1.2);
+              const x = s.fx + (s.tx - s.fx) * prog;
+              if (this.town) drawTownObstacle(ctx, 'x', x, lerpY, T);
+              else ctx.drawImage(tileImgs.crate, x * T, lerpY * T + T / 8, T, T * 1.2);
             }
           }
         }
@@ -815,14 +825,14 @@ export class Renderer {
       drawMount(ctx, p.mount, p.x, p.y + VISUAL_DY, now, faceDir, isMoving);
     }
 
-    const anim = ANIM_SPRITES[p.char] ? animSheet(p.char, p.colorIndex) : null;
-    if (anim) { // 宝宝/小海盗：原版 4 向 6 帧行走（被困 0/1 帧挣扎，闲置定格 0）
+    const anim = animSheet(p.char, p.colorIndex);
+    if (anim?.img.complete && anim.img.naturalWidth) {
       const row = DIR_ROW[String(faceDir)] ?? 1;
       // 上/下坐骑的过渡中角色先站住（定格 0 帧），抬升/落下到位后再走
       const settling = Math.abs((p.mount ? T * 0.26 : 0) - lift) > 0.5;
-      const f = p.trapped ? Math.floor(now / 120) % 2 : (isMoving && !settling) ? Math.floor(now / 100) % 6 : 0;
+      const f = p.trapped ? Math.floor(now / 120) % 2 : (isMoving && !settling) ? anim.walk[Math.floor(now / 100) % anim.walk.length] : 0;
       const w = anim.fw * (H / anim.fh);
-      const c = spriteCache(`anim_${p.char}_${p.colorIndex}_${row}_${f}`, w, H, (g, W, H2) => {
+      const c = spriteCache(`anim_${p.char}_${anim.variant}_${row}_${f}`, w, H, (g, W, H2) => {
         g.drawImage(anim.img, f * anim.fw * SRC_SCALE, row * anim.fh * SRC_SCALE, anim.fw * SRC_SCALE, anim.fh * SRC_SCALE, 0, 0, W, H2);
       });
       ctx.drawImage(c, p.x - w / 2, feetY - H, w, H);

@@ -3,7 +3,10 @@
 // 客户端 → 服务端
 export const C = {
   HELLO: 'hello',          // {t, name} 登录（只需名字）
-  CREATE_ROOM: 'createRoom',
+  CREATE_ROOM: 'createRoom', // {t, maxPlayers?} 选择 2–6 人，默认 6
+  SET_ROOM_SIZE: 'setRoomSize', // {t, maxPlayers} 仅房主，开局前
+  SET_MAP: 'setMap', // {t, mapId} 仅房主，开局前
+  SET_SEAT: 'setSeat', // {t, seat, open} 仅房主，开局前
   JOIN_ROOM: 'joinRoom',   // {t, roomId}
   LEAVE_ROOM: 'leaveRoom',
   READY: 'ready',          // {t, ready}
@@ -19,7 +22,7 @@ export const C = {
 export const S = {
   WELCOME: 'welcome',      // {t, id, name}
   LOBBY: 'lobby',          // {t, rooms: [{id, name, players, max, inGame}]}
-  ROOM: 'room',            // {t, room: {id, name, hostId, inGame, players: [{id, name, ready, isBot, char, colorIndex}]}}
+  ROOM: 'room',            // {t, room: {id, name, hostId, inGame, max, seats, players: [{id, name, ready, isBot, char, colorIndex, seat}]}}
   CHAT: 'chat',            // {t, id, name, text, colorIndex} 房间聊天广播
   GAME_START: 'gameStart', // {t, map, players, yourId, tileSize}
   STATE: 'state',          // {t, tick, warmup, players, bombs, expl, items, grid?} 30Hz 快照（warmup>0 时为 321 冻结倒计时）；

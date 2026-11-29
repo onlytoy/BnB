@@ -1,3 +1,5 @@
+import { DEFAULT_MAP, PIRATE_LAYOUT, TOWN_LAYOUT } from '../client/maps.js';
+
 // 经典地图「海盗14」：15×13 网格
 // 布局按正版截图逐格转录（左右完全对称验证过）：
 // 黄色木箱(o)与 X 纹木箱(x)棋盘式散布在木地板(.)上，均可炸毁；
@@ -16,25 +18,6 @@ export const CRATE = 4;   // X 纹木箱（可炸毁）
 
 export const isSoft = (t) => t === SOFT || t === CRATE;
 
-// 逐格转录自正版截图（每行都是回文串 = 与原图左右对称一致）：
-// o=黄色木箱 x=X纹木箱(均可炸) .=木地板 #=船炮 H=中央桅杆
-// 注：(7,3) 旗顶尖在原版可穿行（贴图盖住角色=mask 效果），故为 '.' 而非 H
-const LAYOUT = [
-  'oooo...o...oooo',
-  'o#o.xxx.xxx.o#o',
-  'oo.x.o.x.o.x.oo',
-  'o.x.ooo.ooo.x.o',
-  'o.xooooHoooox.o',
-  'o.x.ooHHHoo.x.o',
-  'o.xoooHHHooox.o',
-  'oo.x.ooooo.x.oo',
-  'ooo.xooooox.ooo',
-  'oooo.x.o.x.oooo',
-  'oo.oo.xxx.oo.oo',
-  'o#.ooo...ooo.#o',
-  'o..ooooooooo..o',
-];
-
 // 6 个出生点（地图内容不动，只选点）：均在天然通道末端，放泡后沿通道跑 3 格即脱险：
 // (1,3)↔(1,6)、(2,11)↔(1,12) 互为逃生口袋，右侧镜像
 export const SPAWNS = [
@@ -50,10 +33,13 @@ export const MOUNT_SPOTS = [
   [2, 12, 'pirateTurtle'], [12, 12, 'pirateTurtle'],
 ];
 
-const CODES = { '.': EMPTY, '#': WALL, o: SOFT, H: HOUSE, x: CRATE };
+export const TOWN_SPAWNS = [[0, 0], [14, 12], [14, 0], [0, 12], [6, 0], [8, 12]];
 
-export function buildMap() {
-  return LAYOUT.flatMap((row, y) => {
+const CODES = { y: SOFT, B: HOUSE, R: HOUSE, Y: HOUSE, t: WALL, '.': EMPTY, '#': WALL, o: SOFT, H: HOUSE, x: CRATE };
+
+export function buildMap(mapId = DEFAULT_MAP) {
+  const layout = mapId === 'town' ? TOWN_LAYOUT : PIRATE_LAYOUT;
+  return layout.flatMap((row, y) => {
     if (row.length !== COLS) throw new Error(`地图第 ${y} 行长度 ${row.length} 应为 ${COLS}`);
     return [[...row].map((ch) => CODES[ch] ?? EMPTY)];
   });

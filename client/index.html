@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>泡泡堂</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css?v=20261129-town">
   <link rel="stylesheet" href="/mobile.css?v=20261123-touch3">
 </head>
 <body>
@@ -145,7 +148,7 @@
 
       <div class="login-center">
         <h1 class="login-logo">泡泡堂</h1>
-        <p class="login-sub">经典地图「海盗 14」 · 6 人乱斗 · 真人不足 Bot 补位</p>
+        <p class="login-sub">海盗14 / 小区 · 2–6 人乱斗 · Bot 自动补位</p>
         <div class="login-panel">
           <label for="name-input">输 入 昵 称</label>
           <div class="login-namerow">
@@ -176,7 +179,7 @@
           <button id="btn-help" class="ldb-btn blue round" title="帮助">?</button>
         </div>
         <div id="lobby-help" class="ldb-help hidden">
-          开设房间创建新对局；快速加入自动进入第一个可加入的房间；练习模式立刻单人开局（Bot 补满 6 人）。<br>
+          开设房间可选 2–6 人，开局时 Bot 补齐空位。快速加入自动进入第一个有空位的房间。练习模式立刻开启 6 人练习局。<br>
           电脑：方向键 / WASD 移动 · 空格放水泡 · Ctrl/Shift 使用道具。手机：左侧摇杆移动，右侧放泡 / 道具，推荐横屏。
         </div>
         <div class="ldb-board">
@@ -202,12 +205,45 @@
       </div>
     </section>
 
+    <dialog id="create-room-dialog" class="create-room-dialog" aria-labelledby="create-room-title">
+      <form id="create-room-form" method="dialog">
+        <h2 id="create-room-title">开设房间</h2>
+        <fieldset>
+          <legend>对局人数</legend>
+          <div class="room-size-options">
+            <label><input type="radio" name="maxPlayers" value="2"><span>2 人</span></label>
+            <label><input type="radio" name="maxPlayers" value="3"><span>3 人</span></label>
+            <label><input type="radio" name="maxPlayers" value="4"><span>4 人</span></label>
+            <label><input type="radio" name="maxPlayers" value="5"><span>5 人</span></label>
+            <label><input type="radio" name="maxPlayers" value="6" checked><span>6 人</span></label>
+          </div>
+        </fieldset>
+        <p>开局时，空位自动补 Bot。</p>
+        <div class="create-room-actions">
+          <button id="btn-cancel-create" class="ldb-btn blue" type="button">取消</button>
+          <button id="btn-confirm-create" class="ldb-btn orange" type="submit">创建房间</button>
+        </div>
+      </form>
+    </dialog>
+
     <section id="view-room" class="view hidden">
       <div class="ldb-frame">
         <div class="room-topbar">
           <h2 id="room-title" class="room-title"></h2>
           <span id="room-count" class="room-count"></span>
-          <span class="room-ops">地图：海盗14（固定） · 方向键/WASD 移动 · 空格放泡 · Ctrl 道具</span>
+          <div id="room-size-setting" class="room-size-setting hidden" role="group" aria-label="房主席位设置">
+            <select id="room-size" aria-label="对局人数">
+              <option value="2">2 人</option>
+              <option value="3">3 人</option>
+              <option value="4">4 人</option>
+              <option value="5">5 人</option>
+              <option value="6">6 人</option>
+            </select>
+          </div>
+          <label class="room-size-setting"><canvas id="room-map-mini" width="120" height="104" aria-hidden="true"></canvas>地图
+            <select id="room-map-select" aria-label="对战地图"><option value="pirate14">海盗14</option><option value="town">小区</option></select>
+          </label>
+          <span class="room-ops">方向键/WASD 移动 · 空格放泡 · Ctrl 道具</span>
           <span class="ldb-toolbar-gap"></span>
           <button id="btn-leave" class="ldb-btn blue">离开房间</button>
         </div>
@@ -228,8 +264,7 @@
               <div class="room-box room-map">
                 <div class="room-map-thumb"><canvas id="room-map-thumb" width="240" height="208"></canvas></div>
                 <div class="room-map-info">
-                  <div class="room-map-name">海盗 14</div>
-                  <div class="room-map-desc">固定地图 · 经典对称乱斗</div>
+                  <div id="room-map-name" class="room-map-name"></div>
                   <div class="room-map-tag">当前地图</div>
                 </div>
               </div>
@@ -248,7 +283,7 @@
             </div>
 
             <div class="room-box">
-              <div class="room-box-title">选择角色<span>名册 8 名 · 当前开放 2 名</span></div>
+              <div class="room-box-title">选择角色<span id="char-count"></span></div>
               <div id="char-grid" class="room-char-grid"></div>
             </div>
 
@@ -359,6 +394,6 @@
 
     audio.playScene('login'); // 首页 BGM（浏览器拦截时由 AudioManager 在首次手势补播）
   </script>
-  <script type="module" src="/main.js?v=20261123-touch3"></script>
+  <script type="module" src="/main.js?v=20261129-town"></script>
 </body>
 </html>

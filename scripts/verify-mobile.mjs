@@ -64,7 +64,27 @@ try {
   await within(page.locator('#btn-create'));
   await page.screenshot({ path: new URL('mobile-lobby.png', output).pathname });
   await page.locator('#btn-create').tap();
+  await page.getByRole('radio', { name: '4 人', exact: true }).check();
+  await within(page.locator('#create-room-dialog'));
+  await page.locator('#btn-confirm-create').tap();
   await page.locator('#view-room').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#room-count').textContent(), '1/4');
+  assert.equal(await page.locator('#char-grid .char-card:not(.locked)').count(), 6);
+  for (const [id, name] of [['pangdun', '胖墩'], ['lanlan', '蓝蓝'], ['congtou', '葱头'], ['pidan', '皮蛋']]) {
+    await page.locator(`#char-grid [data-char="${id}"]`).tap();
+    await page.waitForFunction((name) => document.getElementById('mychar-name').textContent === name, name);
+    await page.waitForFunction(() => {
+      const cv = document.querySelector('#mychar-portrait canvas');
+      return cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data.some((v, i) => i % 4 === 3 && v > 0);
+    });
+  }
+  const thirdSeat = page.locator('#slots-grid [data-seat="2"]');
+  await thirdSeat.tap();
+  await page.getByRole('button', { name: '开启 3 号席位' }).waitFor();
+  assert.equal(await page.locator('#room-count').textContent(), '1/3');
+  await thirdSeat.tap();
+  await page.getByRole('button', { name: '关闭 3 号席位' }).waitFor();
+  assert.equal(await page.locator('#room-count').textContent(), '1/4');
   await page.locator('#btn-start').scrollIntoViewIfNeeded();
   await within(page.locator('#btn-start'));
   await page.screenshot({ path: new URL('mobile-room.png', output).pathname });
@@ -76,13 +96,17 @@ try {
   await desktop.locator('#btn-login').click();
   await desktop.locator('.ldb-room:not(.empty)').first().click();
   await desktop.locator('#view-room').waitFor({ state: 'visible' });
+  assert.equal(await desktop.locator('#room-size').isVisible(), false);
   await page.locator('#btn-start').tap();
   await page.locator('#view-game').waitFor({ state: 'visible' });
   const room = [...app.lobby.rooms.values()][0];
+  assert.equal(room.players.length, 4);
+  assert.equal(room.players.filter((p) => p.isBot).length, 2);
   room.brains.clear(); // Keep test opponents still; exercise the real server and actual touch events.
   for (const p of room.game.players.values()) p.dirs = [];
   const id = room.players.find((p) => p.name === '手机玩家').id;
   const me = room.game.players.get(id);
+  assert.equal(me.char, 'pidan');
   const clearBombs = () => { room.game.bombs.clear(); room.game.bombsByPos.clear(); room.game.explosions = []; };
   await page.waitForFunction(() => !document.getElementById('touch-bomb').disabled);
   await within(page.locator('#game-canvas'));

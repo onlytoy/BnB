@@ -1,0 +1,1 @@
+小区地砖、树、房屋、彩色砖和木箱取自 [visolleon/bnb 的 Pic 目录](https://github.com/visolleon/bnb/tree/7070051995a5feab0ca83eabc708cdecda1e0e74/Pic)。地表和障碍物布局来源为同仓库的 [bnbMap.js](https://github.com/visolleon/bnb/blob/7070051995a5feab0ca83eabc708cdecda1e0e74/bnbMap.js)。
